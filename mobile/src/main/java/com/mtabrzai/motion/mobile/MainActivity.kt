@@ -8,6 +8,7 @@ import android.location.Location
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
@@ -20,7 +21,10 @@ import com.google.android.gms.location.Priority
 import org.java_websocket.client.WebSocketClient
 import org.java_websocket.handshake.ServerHandshake
 import org.json.JSONObject
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.URI
+import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
 
@@ -28,12 +32,20 @@ class MainActivity : Activity() {
     private lateinit var connectButton: Button
     private lateinit var statusView: TextView
     private lateinit var locationView: TextView
+    private lateinit var discoveredTvView: TextView
 
     private val handler = Handler(Looper.getMainLooper())
     private var fusedClient: FusedLocationProviderClient? = null
     private var wsClient: WebSocketClient? = null
     private var running = false
+    private var userDisconnected = false
     private var tvIp = ""
+    private var autoDiscoveredIp: String? = null
+    private var pendingStartIp: String? = null
+    private var discoverySocket: DatagramSocket? = null
+
+    @Volatile
+    private var discovering = false
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -55,15 +67,65 @@ class MainActivity : Activity() {
         connectButton = findViewById(R.id.connect_button)
         statusView = findViewById(R.id.status_text)
         locationView = findViewById(R.id.location_text)
+        discoveredTvView = findViewById(R.id.discovered_tv_text)
         ipInput.setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_TV_IP, ""))
         fusedClient = LocationServices.getFusedLocationProviderClient(this)
         connectButton.setOnClickListener {
-            if (running) stopSession() else startSession()
+            if (running) {
+                userDisconnected = true
+                stopSession()
+            } else {
+                userDisconnected = false
+                startSession()
+            }
+        }
+        startDiscoveryListener()
+    }
+
+    private fun startDiscoveryListener() {
+        discovering = true
+        thread {
+            try {
+                val socket = DatagramSocket(DISCOVERY_UDP_PORT)
+                discoverySocket = socket
+                val buffer = ByteArray(2048)
+                while (discovering) {
+                    val packet = DatagramPacket(buffer, buffer.size)
+                    try {
+                        socket.receive(packet)
+                    } catch (e: Exception) {
+                        if (discovering) Log.w(TAG, "Discovery receive failed", e)
+                        break
+                    }
+                    try {
+                        val json = JSONObject(String(packet.data, 0, packet.length, Charsets.UTF_8))
+                        if (json.optString("type") != "motion-tv") continue
+                        val ws = json.optString("ws")
+                        val ip = ws.removePrefix("ws://").substringBefore(':')
+                        if (ip.isNotEmpty()) handler.post { onTvDiscovered(ws, ip) }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Ignoring malformed beacon", e)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Discovery listener failed", e)
+            }
         }
     }
 
-    private fun startSession() {
+    private fun onTvDiscovered(ws: String, ip: String) {
+        autoDiscoveredIp = ip
+        ipInput.setText(ip)
+        discoveredTvView.text = getString(R.string.tv_discovered, ws)
+        if (running || userDisconnected) return
+        startSession(ip)
+    }
+
+    private fun startSession(forcedIp: String? = null) {
+        val typed = ipInput.text.toString().trim().removePrefix("ws://").substringBefore(':')
+        val ip = forcedIp ?: typed.ifEmpty { autoDiscoveredIp ?: "" }
         if (!hasLocationPermission()) {
+            pendingStartIp = ip.ifEmpty { null }
             requestPermissions(
                 arrayOf(
                     Manifest.permission.ACCESS_FINE_LOCATION,
@@ -73,9 +135,6 @@ class MainActivity : Activity() {
             )
             return
         }
-        val ip = ipInput.text.toString().trim()
-            .removePrefix("ws://")
-            .substringBefore(':')
         if (ip.isEmpty()) {
             statusView.setText(R.string.enter_ip)
             return
@@ -94,12 +153,10 @@ class MainActivity : Activity() {
         try {
             fusedClient?.removeLocationUpdates(locationCallback)
         } catch (e: Exception) {
-            // ignore
         }
         try {
             wsClient?.close()
         } catch (e: Exception) {
-            // ignore
         }
         wsClient = null
         connectButton.setText(R.string.connect)
@@ -114,7 +171,9 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_LOCATION) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                startSession()
+                val ip = pendingStartIp
+                pendingStartIp = null
+                startSession(ip)
             } else {
                 statusView.setText(R.string.permission_required)
             }
@@ -176,13 +235,20 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        discovering = false
+        try {
+            discoverySocket?.close()
+        } catch (e: Exception) {
+        }
         stopSession()
     }
 
     companion object {
+        private const val TAG = "MotionMobile"
         private const val PREFS = "motion_prefs"
         private const val KEY_TV_IP = "tv_ip"
         private const val PORT = 8080
+        private const val DISCOVERY_UDP_PORT = 8081
         private const val REQUEST_LOCATION = 1001
         private const val UPDATE_INTERVAL_MS = 500L
         private const val MIN_UPDATE_INTERVAL_MS = 250L

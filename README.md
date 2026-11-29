@@ -11,14 +11,15 @@ Control a cartoon on a Fire TV with the GPS of your phone. Put the phone in your
 
 ## How it works
 
-1. The TV app starts a WebSocket server on port `8080` and shows its address on screen, e.g. `ws://192.168.1.20:8080`.
-2. The phone app connects to that address and streams each GPS fix as JSON:
+1. The TV app starts a WebSocket server on port `8080` and broadcasts a UDP discovery beacon every 2 s on port `8081` (to `255.255.255.255` and the subnet broadcast address) containing its `ws://<tv-ip>:8080` address. The TV also shows that address on screen.
+2. The phone app listens on UDP `8081` and **automatically connects to the first Fire TV it discovers** — no IP entry needed. If discovery does not work on your network (e.g. AP isolation), you can still type the TV IP shown on the TV screen and tap Connect.
+3. The phone app then streams each GPS fix as JSON:
 
    ```json
    {"type": "location", "lat": 12.9716, "lon": 77.5946, "acc": 4.2}
    ```
 
-3. The TV stores the first received fix as the origin and converts every new fix into meters of displacement:
+4. The TV stores the first received fix as the origin and converts every new fix into meters of displacement:
 
    - `east = (lon - lon0) * 111320 * cos(lat0)` → screen X (walking west/left moves the cartoon left)
    - `north = (lat - lat0) * 111320` → screen Y (walking north/straight moves the cartoon up)
@@ -39,12 +40,12 @@ Control a cartoon on a Fire TV with the GPS of your phone. Put the phone in your
 
 2. Install `tv-debug.apk` on the Fire TV (for example `adb connect <fire-tv-ip>` then `adb install`), and `mobile-debug.apk` on your phone.
 3. Connect the Fire TV and the phone to the same Wi-Fi network.
-4. Open **Motion TV** on the Fire TV and note the `ws://...` address shown on the screen.
-5. Open **Motion Controller** on the phone, allow the location permission, enter the TV's IP address, and tap **Connect**.
-6. Put the phone in your pocket and walk. The cartoon on the TV follows your movement.
+4. Open **Motion TV** on the Fire TV, then open **Motion Controller** on the phone. The phone discovers the TV automatically and connects as soon as you allow the location permission. (Fallback: enter the TV IP shown on the TV screen and tap **Connect**.)
+5. Put the phone in your pocket and walk left / straight / right. The cartoon on the TV follows your movement.
 
 ## Notes
 
 - GPS works best outdoors with a clear view of the sky. Indoors, accuracy can be a few meters, so small movements may be smoothed out by the dead zone.
 - The first GPS fix received by the TV becomes the origin (the crosshair at the center of the screen). Walk relative to that spot.
 - The phone app reconnects automatically if the connection to the TV drops.
+- UDP broadcast discovery requires both devices on the same Wi-Fi subnet and a router that does not block client-to-client broadcast. If the phone never shows "Found Fire TV", use the manual IP entry.

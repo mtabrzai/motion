@@ -17,6 +17,7 @@ class MainActivity : Activity(), MotionServer.Listener {
     private lateinit var gameView: GameView
     private lateinit var statusView: TextView
     private var server: MotionServer? = null
+    private var broadcaster: DiscoveryBroadcaster? = null
     private var clientCount = 0
 
     private var originLat = 0.0
@@ -46,6 +47,12 @@ class MainActivity : Activity(), MotionServer.Listener {
         setContentView(root)
         server = MotionServer(PORT, this)
         server?.start()
+        broadcaster = DiscoveryBroadcaster(
+            udpPort = DISCOVERY_UDP_PORT,
+            intervalMs = BEACON_INTERVAL_MS,
+            wsAddressProvider = { "ws://${localIpAddress()}:$PORT" }
+        )
+        broadcaster?.start()
         updateStatus()
     }
 
@@ -128,6 +135,8 @@ class MainActivity : Activity(), MotionServer.Listener {
 
     override fun onDestroy() {
         super.onDestroy()
+        broadcaster?.stop()
+        broadcaster = null
         try {
             server?.stop(1000)
         } catch (e: Exception) {
@@ -139,6 +148,8 @@ class MainActivity : Activity(), MotionServer.Listener {
     companion object {
         private const val TAG = "MotionTv"
         const val PORT = 8080
+        const val DISCOVERY_UDP_PORT = 8081
+        private const val BEACON_INTERVAL_MS = 2000L
         private const val DEAD_ZONE_METERS = 0.25
     }
 }

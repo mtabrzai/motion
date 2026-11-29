@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Motion Controller</string>
-    <string name="tv_ip_label">Fire TV IP address</string>
+    <string name="tv_ip_label">Fire TV IP (optional — auto-discovered on this Wi-Fi)</string>
+    <string name="listening_for_tv">Listening for a Fire TV on this Wi-Fi...</string>
+    <string name="tv_discovered">Found Fire TV: %1$s — connecting automatically</string>
     <string name="tv_ip_hint">e.g. 192.168.1.20</string>
     <string name="connect">Connect</string>
     <string name="disconnect">Disconnect</string>
