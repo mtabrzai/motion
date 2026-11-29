@@ -16,6 +16,7 @@ import android.os.Looper
 import android.util.Log
 import android.widget.Button
 import android.widget.EditText
+import android.widget.Switch
 import android.widget.TextView
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
@@ -30,10 +31,12 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.URI
 import kotlin.concurrent.thread
+import kotlin.math.abs
 
 class MainActivity : Activity() {
 
     private lateinit var ipInput: EditText
+    private lateinit var gpsSwitch: Switch
     private lateinit var connectButton: Button
     private lateinit var setCenterButton: Button
     private lateinit var calibrateButton: Button
@@ -41,6 +44,7 @@ class MainActivity : Activity() {
     private lateinit var statusView: TextView
     private lateinit var locationView: TextView
     private lateinit var discoveredTvView: TextView
+    private lateinit var phoneInstructionView: TextView
 
     private val handler = Handler(Looper.getMainLooper())
     private val sensorManager by lazy { getSystemService(Context.SENSOR_SERVICE) as SensorManager }
@@ -60,23 +64,70 @@ class MainActivity : Activity() {
     private var calibratedHeadingDeg: Float? = null
     private val accelerometerReading = FloatArray(3)
     private val magnetometerReading = FloatArray(3)
+    private var gravityX = 0f
+    private var gravityY = 0f
+    private var linearX = 0f
+    private var linearY = 0f
+    private var lastSensorNs = 0L
+    private var velX = 0.0
+    private var velY = 0.0
+    private var posRight = 0.0
+    private var posForward = 0.0
+    private var motionSensorRegistered = false
     private var lastKnownLocation: Location? = null
     private var lastSentLocation: Location? = null
     private var lastSentTimeMs = 0L
 
+    private val hasLinearSensor: Boolean
+        get() = sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) != null
+
     private val sensorListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             when (event.sensor.type) {
-                Sensor.TYPE_ACCELEROMETER ->
+                Sensor.TYPE_ACCELEROMETER -> {
                     System.arraycopy(event.values, 0, accelerometerReading, 0, accelerometerReading.size)
+                    if (!hasLinearSensor) {
+                        gravityX = 0.9f * gravityX + 0.1f * accelerometerReading[0]
+                        gravityY = 0.9f * gravityY + 0.1f * accelerometerReading[1]
+                        linearX = accelerometerReading[0] - gravityX
+                        linearY = accelerometerReading[1] - gravityY
+                        integrate(event.timestamp)
+                    }
+                }
                 Sensor.TYPE_MAGNETIC_FIELD ->
                     System.arraycopy(event.values, 0, magnetometerReading, 0, magnetometerReading.size)
+                Sensor.TYPE_LINEAR_ACCELERATION -> {
+                    linearX = event.values[0]
+                    linearY = event.values[1]
+                    integrate(event.timestamp)
+                }
             }
             updateAzimuth()
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
         }
+    }
+
+    private fun integrate(tsNs: Long) {
+        if (!running || gpsSwitch.isChecked) return
+        if (lastSensorNs == 0L) {
+            lastSensorNs = tsNs
+            return
+        }
+        val dt = (tsNs - lastSensorNs) / 1e9
+        lastSensorNs = tsNs
+        if (dt <= 0.0 || dt > 0.1) return
+        var ax = linearX.toDouble()
+        var ay = linearY.toDouble()
+        if (abs(ax) < 0.5) ax = 0.0
+        if (abs(ay) < 0.5) ay = 0.0
+        velX += ax * dt
+        velY += ay * dt
+        velX *= 0.90
+        velY *= 0.90
+        posRight += velX * dt
+        posForward += velY * dt
     }
 
     private fun updateAzimuth() {
@@ -112,10 +163,27 @@ class MainActivity : Activity() {
         }
     }
 
+    private val motionSender = object : Runnable {
+        override fun run() {
+            if (running && !gpsSwitch.isChecked) {
+                val client = wsClient
+                if (client != null && client.isOpen) {
+                    val json = JSONObject()
+                    json.put("type", "motion")
+                    json.put("forward", posForward)
+                    json.put("right", posRight)
+                    client.send(json.toString())
+                }
+            }
+            handler.postDelayed(this, MOTION_SEND_MS)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         ipInput = findViewById(R.id.ip_input)
+        gpsSwitch = findViewById(R.id.gps_switch)
         connectButton = findViewById(R.id.connect_button)
         setCenterButton = findViewById(R.id.set_center_button)
         calibrateButton = findViewById(R.id.calibrate_button)
@@ -123,6 +191,7 @@ class MainActivity : Activity() {
         statusView = findViewById(R.id.status_text)
         locationView = findViewById(R.id.location_text)
         discoveredTvView = findViewById(R.id.discovered_tv_text)
+        phoneInstructionView = findViewById(R.id.phone_instruction)
         ipInput.setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_TV_IP, ""))
         fusedClient = LocationServices.getFusedLocationProviderClient(this)
         connectButton.setOnClickListener {
@@ -134,13 +203,28 @@ class MainActivity : Activity() {
                 startSession()
             }
         }
-        setCenterButton.setOnClickListener {
-            val json = JSONObject().put("type", "center")
-            lastKnownLocation?.let {
-                json.put("lat", it.latitude)
-                json.put("lon", it.longitude)
+        gpsSwitch.setOnCheckedChangeListener { _, _ ->
+            if (running) {
+                userDisconnected = false
+                stopSession()
+                startSession()
             }
-            sendControl(json)
+        }
+        setCenterButton.setOnClickListener {
+            if (gpsSwitch.isChecked) {
+                val json = JSONObject().put("type", "center")
+                lastKnownLocation?.let {
+                    json.put("lat", it.latitude)
+                    json.put("lon", it.longitude)
+                }
+                sendControl(json)
+            } else {
+                posRight = 0.0
+                posForward = 0.0
+                velX = 0.0
+                velY = 0.0
+                sendControl(JSONObject().put("type", "center"))
+            }
             statusView.text = getString(R.string.center_sent)
         }
         calibrateButton.setOnClickListener {
@@ -206,7 +290,8 @@ class MainActivity : Activity() {
     private fun startSession(forcedIp: String? = null) {
         val typed = ipInput.text.toString().trim().removePrefix("ws://").substringBefore(':')
         val ip = forcedIp ?: typed.ifEmpty { autoDiscoveredIp ?: "" }
-        if (!hasLocationPermission()) {
+        val useGps = gpsSwitch.isChecked
+        if (useGps && !hasLocationPermission()) {
             pendingStartIp = ip.ifEmpty { null }
             requestPermissions(
                 arrayOf(
@@ -225,14 +310,44 @@ class MainActivity : Activity() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_TV_IP, ip).apply()
         running = true
         lastSentLocation = null
+        lastSensorNs = 0L
         connectButton.setText(R.string.disconnect)
+        if (useGps) {
+            unregisterMotionSensors()
+            startLocationUpdates()
+        } else {
+            registerMotionSensors()
+        }
         connectWebSocket()
-        startLocationUpdates()
+        handler.post(motionSender)
+    }
+
+    private fun registerMotionSensors() {
+        sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
+            sensorManager.registerListener(sensorListener, it, SensorManager.SENSOR_DELAY_GAME)
+        }
+        sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)?.let {
+            sensorManager.registerListener(sensorListener, it, SensorManager.SENSOR_DELAY_GAME)
+        }
+        motionSensorRegistered = true
+    }
+
+    private fun unregisterMotionSensors() {
+        if (!motionSensorRegistered) return
+        sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
+            sensorManager.unregisterListener(sensorListener, it)
+            sensorManager.registerListener(sensorListener, it, SensorManager.SENSOR_DELAY_UI)
+        }
+        sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)?.let {
+            sensorManager.unregisterListener(sensorListener, it)
+        }
+        motionSensorRegistered = false
     }
 
     private fun stopSession() {
         running = false
         handler.removeCallbacksAndMessages(null)
+        unregisterMotionSensors()
         try {
             fusedClient?.removeLocationUpdates(locationCallback)
         } catch (e: Exception) {
@@ -275,6 +390,14 @@ class MainActivity : Activity() {
             }
 
             override fun onMessage(message: String) {
+                try {
+                    val json = JSONObject(message)
+                    if (json.optString("type") == "phase") {
+                        val p = json.optString("phase")
+                        handler.post { phoneInstructionView.text = getString(phoneInstructionFor(p)) }
+                    }
+                } catch (e: Exception) {
+                }
             }
 
             override fun onClose(code: Int, reason: String, remote: Boolean) {
@@ -289,6 +412,18 @@ class MainActivity : Activity() {
         }
         wsClient = client
         client.connect()
+    }
+
+    private fun phoneInstructionFor(phase: String): Int = when (phase) {
+        "SET_CENTER" -> R.string.instr_set_center
+        "CALIBRATE" -> R.string.instr_calibrate
+        "VERIFY_FORWARD" -> R.string.instr_verify_forward
+        "VERIFY_LEFT" -> R.string.instr_verify_left
+        "VERIFY_RIGHT" -> R.string.instr_verify_right
+        "VERIFY_BACK" -> R.string.instr_verify_back
+        "READY" -> R.string.instr_ready
+        "GAME_OVER" -> R.string.instr_gameover
+        else -> R.string.instr_waiting
     }
 
     private fun scheduleReconnect() {
@@ -345,6 +480,7 @@ class MainActivity : Activity() {
         private const val MIN_UPDATE_INTERVAL_MS = 100L
         private const val MIN_SEND_DISTANCE_M = 0.7f
         private const val HEARTBEAT_MS = 2000L
+        private const val MOTION_SEND_MS = 100L
         private const val RECONNECT_DELAY_MS = 3000L
     }
 }

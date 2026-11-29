@@ -84,9 +84,8 @@ class GameView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val halfRange = PLAY_RANGE_METERS / 2.0
-        targetX = (w / 2f + (xMeters / halfRange) * (w / 2f)).toFloat().coerceIn(playerRadius, w - playerRadius)
-        targetY = (h / 2f - (yMeters / halfRange) * (h / 2f)).toFloat().coerceIn(playerRadius, h - playerRadius)
+        targetX = (w / 2f + (xMeters / PLAY_HALF_RANGE_X_M) * (w / 2f)).toFloat().coerceIn(playerRadius, w - playerRadius)
+        targetY = (h / 2f - (yMeters / PLAY_HALF_RANGE_Y_M) * (h / 2f)).toFloat().coerceIn(playerRadius, h - playerRadius)
         if (playerX < 0f) {
             playerX = targetX
             playerY = targetY
@@ -270,18 +269,20 @@ class GameView(context: Context) : View(context) {
         canvas.drawLine(ox - 22f, oy, ox + 22f, oy, crossPaint)
         canvas.drawLine(ox, oy - 22f, ox, oy + 22f, crossPaint)
 
-        for (s in stars) {
-            val remaining = s.ttlMs - (now - s.bornAt)
-            if (remaining < 1500L && sin(now / 90.0) <= 0) continue
-            canvas.save()
-            canvas.translate(s.x, s.y)
-            canvas.rotate((now / 25.0 % 360.0).toFloat())
-            canvas.drawCircle(0f, 0f, starRadius * 1.7f, starGlowPaint)
-            canvas.drawPath(starPath(starRadius), starPaint)
-            canvas.restore()
-        }
+        if (playing || gameOver) {
+            for (s in stars) {
+                val remaining = s.ttlMs - (now - s.bornAt)
+                if (remaining < 1500L && sin(now / 90.0) <= 0) continue
+                canvas.save()
+                canvas.translate(s.x, s.y)
+                canvas.rotate((now / 25.0 % 360.0).toFloat())
+                canvas.drawCircle(0f, 0f, starRadius * 1.7f, starGlowPaint)
+                canvas.drawPath(starPath(starRadius), starPaint)
+                canvas.restore()
+            }
 
-        drawMonster(canvas, monsterX + sin(now / 120.0).toFloat() * 4f, monsterY + cos(now / 150.0).toFloat() * 4f, monsterRadius, now)
+            drawMonster(canvas, monsterX + sin(now / 120.0).toFloat() * 4f, monsterY + cos(now / 150.0).toFloat() * 4f, monsterRadius, now)
+        }
 
         if (playerX >= 0f) {
             drawPlayer(canvas, playerX, playerY, playerRadius, now)
@@ -366,6 +367,7 @@ class GameView(context: Context) : View(context) {
     }
 
     companion object {
-        const val PLAY_RANGE_METERS = 20.0
+        const val PLAY_HALF_RANGE_X_M = 0.6
+        const val PLAY_HALF_RANGE_Y_M = 0.9
     }
 }

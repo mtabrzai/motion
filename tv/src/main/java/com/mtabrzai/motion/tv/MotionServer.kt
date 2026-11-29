@@ -41,4 +41,13 @@ class MotionServer(
     override fun onStart() {
         handler.post { listener.onStarted() }
     }
+
+    fun broadcastMessage(message: String) {
+        for (conn in connections) {
+            try {
+                conn.send(message)
+            } catch (e: Exception) {
+            }
+        }
+    }
 }
