@@ -11,6 +11,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.sin
 
 class MainActivity : Activity(), MotionServer.Listener {
 
@@ -23,8 +24,11 @@ class MainActivity : Activity(), MotionServer.Listener {
     private var originLat = 0.0
     private var originLon = 0.0
     private var hasOrigin = false
-    private var lastEast = 0.0
-    private var lastNorth = 0.0
+    private var headingRad = 0.0
+    private var smoothForward = 0.0
+    private var smoothRight = 0.0
+    private var shownForward = 0.0
+    private var shownRight = 0.0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,8 +81,12 @@ class MainActivity : Activity(), MotionServer.Listener {
         try {
             val json = JSONObject(message)
             if (json.optString("type") != "location") return
+            val acc = json.optDouble("acc", 0.0)
+            if (acc > MAX_ACCURACY_M) return
             val lat = json.getDouble("lat")
             val lon = json.getDouble("lon")
+            val headingDeg = json.optDouble("heading", Double.NaN)
+            if (!headingDeg.isNaN()) headingRad = Math.toRadians(headingDeg)
             if (!hasOrigin) {
                 originLat = lat
                 originLon = lon
@@ -88,10 +96,16 @@ class MainActivity : Activity(), MotionServer.Listener {
             val metersPerDegreeLon = 111320.0 * cos(Math.toRadians(originLat))
             val east = (lon - originLon) * metersPerDegreeLon
             val north = (lat - originLat) * metersPerDegreeLat
-            if (abs(east - lastEast) < DEAD_ZONE_METERS && abs(north - lastNorth) < DEAD_ZONE_METERS) return
-            lastEast = east
-            lastNorth = north
-            gameView.setPosition(east, north)
+            val forward = east * sin(headingRad) + north * cos(headingRad)
+            val right = east * cos(headingRad) - north * sin(headingRad)
+            smoothForward += SMOOTHING_ALPHA * (forward - smoothForward)
+            smoothRight += SMOOTHING_ALPHA * (right - smoothRight)
+            if (abs(smoothForward - shownForward) < DEAD_ZONE_METERS &&
+                abs(smoothRight - shownRight) < DEAD_ZONE_METERS
+            ) return
+            shownForward = smoothForward
+            shownRight = smoothRight
+            gameView.setPosition(shownRight, shownForward)
             updateStatus()
         } catch (e: Exception) {
             Log.w(TAG, "Ignoring malformed message", e)
@@ -102,7 +116,7 @@ class MainActivity : Activity(), MotionServer.Listener {
         val ip = localIpAddress()
         val connection = if (clientCount > 0) "Phone connected" else "Waiting for phone..."
         val position = if (hasOrigin) {
-            "E ${"%.2f".format(lastEast)} m, N ${"%.2f".format(lastNorth)} m"
+            "F ${"%.2f".format(shownForward)} m, R ${"%.2f".format(shownRight)} m"
         } else {
             ""
         }
@@ -150,6 +164,8 @@ class MainActivity : Activity(), MotionServer.Listener {
         const val PORT = 8080
         const val DISCOVERY_UDP_PORT = 8081
         private const val BEACON_INTERVAL_MS = 2000L
-        private const val DEAD_ZONE_METERS = 0.25
+        private const val MAX_ACCURACY_M = 30.0
+        private const val SMOOTHING_ALPHA = 0.4
+        private const val DEAD_ZONE_METERS = 0.4
     }
 }

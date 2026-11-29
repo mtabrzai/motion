@@ -3,7 +3,12 @@ package com.mtabrzai.motion.mobile
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.Location
 import android.os.Bundle
 import android.os.Handler
@@ -30,11 +35,13 @@ class MainActivity : Activity() {
 
     private lateinit var ipInput: EditText
     private lateinit var connectButton: Button
+    private lateinit var calibrateButton: Button
     private lateinit var statusView: TextView
     private lateinit var locationView: TextView
     private lateinit var discoveredTvView: TextView
 
     private val handler = Handler(Looper.getMainLooper())
+    private val sensorManager by lazy { getSystemService(Context.SENSOR_SERVICE) as SensorManager }
     private var fusedClient: FusedLocationProviderClient? = null
     private var wsClient: WebSocketClient? = null
     private var running = false
@@ -47,6 +54,39 @@ class MainActivity : Activity() {
     @Volatile
     private var discovering = false
 
+    private var azimuthDeg = 0f
+    private var calibratedHeadingDeg: Float? = null
+    private val accelerometerReading = FloatArray(3)
+    private val magnetometerReading = FloatArray(3)
+    private var lastSentLocation: Location? = null
+    private var lastSentTimeMs = 0L
+
+    private val sensorListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            when (event.sensor.type) {
+                Sensor.TYPE_ACCELEROMETER ->
+                    System.arraycopy(event.values, 0, accelerometerReading, 0, accelerometerReading.size)
+                Sensor.TYPE_MAGNETIC_FIELD ->
+                    System.arraycopy(event.values, 0, magnetometerReading, 0, magnetometerReading.size)
+            }
+            updateAzimuth()
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+        }
+    }
+
+    private fun updateAzimuth() {
+        val rotation = FloatArray(9)
+        val inclination = FloatArray(15)
+        if (SensorManager.getRotationMatrix(rotation, inclination, accelerometerReading, magnetometerReading)) {
+            val orientation = FloatArray(3)
+            SensorManager.getOrientation(rotation, orientation)
+            val deg = Math.toDegrees(orientation[0].toDouble()).toFloat()
+            azimuthDeg = if (deg < 0f) deg + 360f else deg
+        }
+    }
+
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             val location = result.lastLocation ?: return
@@ -56,7 +96,15 @@ class MainActivity : Activity() {
                 location.longitude,
                 location.accuracy
             )
-            sendLocation(location)
+            val last = lastSentLocation
+            val now = System.currentTimeMillis()
+            val movedEnough = last == null || last.distanceTo(location) > MIN_SEND_DISTANCE_M
+            val heartbeatDue = now - lastSentTimeMs > HEARTBEAT_MS
+            if (movedEnough || heartbeatDue) {
+                lastSentLocation = location
+                lastSentTimeMs = now
+                sendLocation(location)
+            }
         }
     }
 
@@ -65,6 +113,7 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
         ipInput = findViewById(R.id.ip_input)
         connectButton = findViewById(R.id.connect_button)
+        calibrateButton = findViewById(R.id.calibrate_button)
         statusView = findViewById(R.id.status_text)
         locationView = findViewById(R.id.location_text)
         discoveredTvView = findViewById(R.id.discovered_tv_text)
@@ -78,6 +127,16 @@ class MainActivity : Activity() {
                 userDisconnected = false
                 startSession()
             }
+        }
+        calibrateButton.setOnClickListener {
+            calibratedHeadingDeg = azimuthDeg
+            statusView.text = getString(R.string.calibrated, calibratedHeadingDeg ?: 0f)
+        }
+        sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
+            sensorManager.registerListener(sensorListener, it, SensorManager.SENSOR_DELAY_UI)
+        }
+        sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)?.let {
+            sensorManager.registerListener(sensorListener, it, SensorManager.SENSOR_DELAY_UI)
         }
         startDiscoveryListener()
     }
@@ -139,9 +198,11 @@ class MainActivity : Activity() {
             statusView.setText(R.string.enter_ip)
             return
         }
+        calibratedHeadingDeg = azimuthDeg
         tvIp = ip
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_TV_IP, ip).apply()
         running = true
+        lastSentLocation = null
         connectButton.setText(R.string.disconnect)
         connectWebSocket()
         startLocationUpdates()
@@ -159,6 +220,7 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
         }
         wsClient = null
+        lastSentLocation = null
         connectButton.setText(R.string.connect)
         statusView.setText(R.string.disconnected)
     }
@@ -230,11 +292,13 @@ class MainActivity : Activity() {
         json.put("lat", location.latitude)
         json.put("lon", location.longitude)
         json.put("acc", location.accuracy.toDouble())
+        json.put("heading", (calibratedHeadingDeg ?: azimuthDeg).toDouble())
         client.send(json.toString())
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        sensorManager.unregisterListener(sensorListener)
         discovering = false
         try {
             discoverySocket?.close()
@@ -250,8 +314,10 @@ class MainActivity : Activity() {
         private const val PORT = 8080
         private const val DISCOVERY_UDP_PORT = 8081
         private const val REQUEST_LOCATION = 1001
-        private const val UPDATE_INTERVAL_MS = 500L
-        private const val MIN_UPDATE_INTERVAL_MS = 250L
+        private const val UPDATE_INTERVAL_MS = 250L
+        private const val MIN_UPDATE_INTERVAL_MS = 100L
+        private const val MIN_SEND_DISTANCE_M = 0.7f
+        private const val HEARTBEAT_MS = 2000L
         private const val RECONNECT_DELAY_MS = 3000L
     }
 }

@@ -45,13 +45,13 @@ class GameView(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
     }
 
-    fun setPosition(eastMeters: Double, northMeters: Double) {
+    fun setPosition(xMeters: Double, yMeters: Double) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val halfRange = PLAY_RANGE_METERS / 2.0
-        val x = (w / 2f + (eastMeters / halfRange) * (w / 2f)).toFloat().coerceIn(radius, w - radius)
-        val y = (h / 2f - (northMeters / halfRange) * (h / 2f)).toFloat().coerceIn(radius, h - radius)
+        val x = (w / 2f + (xMeters / halfRange) * (w / 2f)).toFloat().coerceIn(radius, w - radius)
+        val y = (h / 2f - (yMeters / halfRange) * (h / 2f)).toFloat().coerceIn(radius, h - radius)
         cx = x
         cy = y
         invalidate()
