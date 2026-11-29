@@ -1,12 +1,12 @@
 # motion
 
-Control a cartoon on a Fire TV with the GPS of your phone. Put the phone in your pocket, walk left, straight, or right, and the cartoon on the TV moves the same way in real time. The phone and the Fire TV only need to be on the same Wi-Fi network. No internet connection or cloud account is required.
+Control a game character on a Fire TV with the GPS of your phone. Put the phone in your pocket (or hold it), walk left, straight, right, or back, and your smiley on the TV moves the same way in real time — dodge the randomly roaming red monster and grab the gold stars for points. The phone and the Fire TV only need to be on the same Wi-Fi network. No internet connection or cloud account is required.
 
 ## Modules
 
 | Module    | App              | Runs on   | Purpose                                                                 |
 |-----------|------------------|-----------|-------------------------------------------------------------------------|
-| `:tv`     | Motion TV        | Fire TV   | Draws the cartoon, hosts a WebSocket server, maps GPS to screen position |
+| `:tv`     | Motion TV        | Fire TV   | Animated game scene (starry sky, smiley player, roaming monster, collectible stars, score, game over), WebSocket server, GPS→screen mapping |
 | `:mobile` | Motion Controller| Android phone | Reads GPS and streams coordinates to the TV                          |
 
 ## How it works
@@ -17,8 +17,9 @@ Control a cartoon on a Fire TV with the GPS of your phone. Put the phone in your
    - TV step 1: open Motion Controller on the phone (auto-connects).
    - TV step 2: "Stand at the CENTER of the room" → on the phone tap **Set as center (OK)**. That GPS fix becomes the origin (the crosshair); the TV sends `{"type":"center","lat":...,"lon":...}`.
    - TV step 3: "Face the direction that should be UP" → on the phone tap **Calibrate**. The phone reads its compass heading (magnetometer) and sends `{"type":"calibrate","heading":...}`; the TV locks that heading.
-   - TV step 4: "Walk! Forward = up, left = left, right = right, back = down."
-4. The phone streams GPS fixes (every ~250 ms) as JSON, but only when the phone actually moved more than 0.7 m since the last sent fix (plus a 2 s heartbeat), so a static phone sends nothing and the cartoon never oscillates:
+   - TV step 4: "Walk! Forward = up, left = left, right = right, back = down. Dodge the red monster, grab the gold stars!"
+   - A red spiky monster roams the screen at random waypoints and gets faster the longer you survive; gold stars spawn every ~2 s (+10 points each); touching the monster ends the game (score = survival seconds + star points) and **Restart game** on the phone starts a new round.
+4. The phone streams GPS fixes (every ~250 ms) as JSON, but only when the phone actually moved more than 0.7 m since the last sent fix (plus a 2 s heartbeat), so a static phone sends nothing and the character never oscillates:
 
    ```json
    {"type": "location", "lat": 12.9716, "lon": 77.5946, "acc": 4.2, "heading": 273.5}

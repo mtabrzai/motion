@@ -4,5 +4,7 @@
     <string name="instr_waiting">1. Open Motion Controller on your phone — it connects automatically.</string>
     <string name="instr_set_center">2. Stand at the CENTER of the room, then tap &quot;Set as center (OK)&quot; on the phone. This point becomes the center of the room.</string>
     <string name="instr_calibrate">3. Face the direction that should be UP on this screen, then tap &quot;Calibrate&quot; on the phone.</string>
-    <string name="instr_ready">4. Walk! Forward = up, left = left, right = right, back = down.</string>
+    <string name="instr_ready">4. Walk! Forward = up, left = left, right = right, back = down. Dodge the red monster, grab the gold stars!</string>
+    <string name="instr_gameover">Game over! Tap &quot;Restart game&quot; on the phone to play again.</string>
+    <string name="score_format">Score: %1$d</string>
 </resources>

@@ -16,10 +16,11 @@ import kotlin.math.sin
 
 class MainActivity : Activity(), MotionServer.Listener {
 
-    private enum class Phase { WAITING_PHONE, SET_CENTER, CALIBRATE, READY }
+    private enum class Phase { WAITING_PHONE, SET_CENTER, CALIBRATE, READY, GAME_OVER }
 
     private lateinit var gameView: GameView
     private lateinit var instructionView: TextView
+    private lateinit var scoreView: TextView
     private lateinit var statusView: TextView
     private var server: MotionServer? = null
     private var broadcaster: DiscoveryBroadcaster? = null
@@ -40,12 +41,29 @@ class MainActivity : Activity(), MotionServer.Listener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         gameView = GameView(this)
+        gameView.listener = object : GameView.GameListener {
+            override fun onScoreChanged(score: Int) {
+                scoreView.text = getString(R.string.score_format, score)
+            }
+
+            override fun onGameOver(score: Int) {
+                phase = Phase.GAME_OVER
+                updateUi()
+            }
+        }
         instructionView = TextView(this).apply {
             textSize = 26f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(32, 48, 32, 32)
             setShadowLayer(8f, 2f, 2f, Color.BLACK)
+        }
+        scoreView = TextView(this).apply {
+            textSize = 26f
+            setTextColor(Color.rgb(255, 215, 0))
+            setPadding(32, 48, 32, 32)
+            setShadowLayer(8f, 2f, 2f, Color.BLACK)
+            text = getString(R.string.score_format, 0)
         }
         statusView = TextView(this).apply {
             textSize = 16f
@@ -64,6 +82,14 @@ class MainActivity : Activity(), MotionServer.Listener {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            )
+        )
+        root.addView(
+            scoreView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END
             )
         )
         root.addView(
@@ -122,6 +148,12 @@ class MainActivity : Activity(), MotionServer.Listener {
                     if (!headingDeg.isNaN()) headingRad = Math.toRadians(headingDeg)
                     calibrated = true
                     phase = Phase.READY
+                    gameView.startGame()
+                    updateUi()
+                }
+                "restart" -> {
+                    phase = Phase.READY
+                    gameView.startGame()
                     updateUi()
                 }
                 "location" -> handleLocation(json)
@@ -172,6 +204,7 @@ class MainActivity : Activity(), MotionServer.Listener {
         smoothRight = 0.0
         shownForward = 0.0
         shownRight = 0.0
+        gameView.stopGame()
         gameView.setPosition(0.0, 0.0)
     }
 
@@ -182,11 +215,12 @@ class MainActivity : Activity(), MotionServer.Listener {
                 Phase.SET_CENTER -> getString(R.string.instr_set_center)
                 Phase.CALIBRATE -> getString(R.string.instr_calibrate)
                 Phase.READY -> getString(R.string.instr_ready)
+                Phase.GAME_OVER -> getString(R.string.instr_gameover)
             }
         )
         val ip = localIpAddress()
         val connection = if (clientCount > 0) "Phone connected" else "Waiting for phone..."
-        val position = if (hasOrigin && phase == Phase.READY) {
+        val position = if (hasOrigin && (phase == Phase.READY || phase == Phase.GAME_OVER)) {
             "F ${"%.2f".format(shownForward)} m, R ${"%.2f".format(shownRight)} m"
         } else {
             ""

@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     private lateinit var connectButton: Button
     private lateinit var setCenterButton: Button
     private lateinit var calibrateButton: Button
+    private lateinit var restartButton: Button
     private lateinit var statusView: TextView
     private lateinit var locationView: TextView
     private lateinit var discoveredTvView: TextView
@@ -118,6 +119,7 @@ class MainActivity : Activity() {
         connectButton = findViewById(R.id.connect_button)
         setCenterButton = findViewById(R.id.set_center_button)
         calibrateButton = findViewById(R.id.calibrate_button)
+        restartButton = findViewById(R.id.restart_button)
         statusView = findViewById(R.id.status_text)
         locationView = findViewById(R.id.location_text)
         discoveredTvView = findViewById(R.id.discovered_tv_text)
@@ -148,6 +150,10 @@ class MainActivity : Activity() {
                 .put("heading", (calibratedHeadingDeg ?: 0f).toDouble())
             sendControl(json)
             statusView.text = getString(R.string.calibrated, calibratedHeadingDeg ?: 0f)
+        }
+        restartButton.setOnClickListener {
+            sendControl(JSONObject().put("type", "restart"))
+            statusView.text = getString(R.string.restart_sent)
         }
         sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
             sensorManager.registerListener(sensorListener, it, SensorManager.SENSOR_DELAY_UI)
