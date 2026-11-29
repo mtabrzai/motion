@@ -36,7 +36,7 @@ Control a cartoon on a Fire TV with the GPS of your phone. Put the phone in your
 
    or open the project in Android Studio and run each module.
 
-   Note: the wrapper jar (`gradle/wrapper/gradle-wrapper.jar`) is not checked in. If `./gradlew` reports it missing, run `gradle wrapper` once with any local Gradle 8.x install, or open the project in Android Studio, which generates it automatically.
+   The Gradle 8.10.2 wrapper (scripts + jar) is checked in, so `./gradlew` works directly. Debug APKs are also built automatically by GitHub Actions on every push to the PR branch — see the `apk-latest` release on the Releases page.
 
 2. Install `tv-debug.apk` on the Fire TV (for example `adb connect <fire-tv-ip>` then `adb install`), and `mobile-debug.apk` on your phone.
 3. Connect the Fire TV and the phone to the same Wi-Fi network.

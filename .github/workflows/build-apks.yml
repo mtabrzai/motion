@@ -1,0 +1,59 @@
+name: Build debug APKs
+
+on:
+  push:
+    branches: [vibe/firetv-motion-3aeff3]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept licenses and install SDK components
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Build APKs
+        run: ./gradlew :tv:assembleDebug :mobile:assembleDebug
+
+      - name: Collect APKs
+        run: |
+          mkdir -p apks
+          cp tv/build/outputs/apk/debug/tv-debug.apk apks/motion-tv-debug.apk
+          cp mobile/build/outputs/apk/debug/mobile-debug.apk apks/motion-mobile-debug.apk
+          ls -la apks
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-apks
+          path: apks/*.apk
+
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create apk-latest \
+            --title "Motion debug APKs" \
+            --notes "Debug builds: `motion-tv-debug.apk` for the Fire TV, `motion-mobile-debug.apk` for the phone. Rebuilt on every push to the PR branch." \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            apks/motion-tv-debug.apk apks/motion-mobile-debug.apk \
+          || gh release upload apk-latest --clobber apks/motion-tv-debug.apk apks/motion-mobile-debug.apk
