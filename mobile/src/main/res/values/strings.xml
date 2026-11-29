@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Motion Controller</string>
+    <string name="tv_ip_label">Fire TV IP address</string>
+    <string name="tv_ip_hint">e.g. 192.168.1.20</string>
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="disconnected">Disconnected</string>
+    <string name="connecting_to">Connecting to ws://%1$s:%2$d ...</string>
+    <string name="connected">Connected to Fire TV. Walk around with the phone in your pocket.</string>
+    <string name="tv_disconnected">Fire TV disconnected. Reconnecting...</string>
+    <string name="connection_error">Connection error: %1$s</string>
+    <string name="enter_ip">Enter the Fire TV IP first</string>
+    <string name="permission_required">Location permission is required</string>
+    <string name="location_format">Lat: %1$.6f  Lon: %2$.6f  accuracy +/-%3$.1f m</string>
+</resources>
