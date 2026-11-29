@@ -35,6 +35,7 @@ class MainActivity : Activity() {
 
     private lateinit var ipInput: EditText
     private lateinit var connectButton: Button
+    private lateinit var setCenterButton: Button
     private lateinit var calibrateButton: Button
     private lateinit var statusView: TextView
     private lateinit var locationView: TextView
@@ -58,6 +59,7 @@ class MainActivity : Activity() {
     private var calibratedHeadingDeg: Float? = null
     private val accelerometerReading = FloatArray(3)
     private val magnetometerReading = FloatArray(3)
+    private var lastKnownLocation: Location? = null
     private var lastSentLocation: Location? = null
     private var lastSentTimeMs = 0L
 
@@ -90,6 +92,7 @@ class MainActivity : Activity() {
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             val location = result.lastLocation ?: return
+            lastKnownLocation = location
             locationView.text = getString(
                 R.string.location_format,
                 location.latitude,
@@ -113,6 +116,7 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
         ipInput = findViewById(R.id.ip_input)
         connectButton = findViewById(R.id.connect_button)
+        setCenterButton = findViewById(R.id.set_center_button)
         calibrateButton = findViewById(R.id.calibrate_button)
         statusView = findViewById(R.id.status_text)
         locationView = findViewById(R.id.location_text)
@@ -128,8 +132,21 @@ class MainActivity : Activity() {
                 startSession()
             }
         }
+        setCenterButton.setOnClickListener {
+            val json = JSONObject().put("type", "center")
+            lastKnownLocation?.let {
+                json.put("lat", it.latitude)
+                json.put("lon", it.longitude)
+            }
+            sendControl(json)
+            statusView.text = getString(R.string.center_sent)
+        }
         calibrateButton.setOnClickListener {
             calibratedHeadingDeg = azimuthDeg
+            val json = JSONObject()
+                .put("type", "calibrate")
+                .put("heading", (calibratedHeadingDeg ?: 0f).toDouble())
+            sendControl(json)
             statusView.text = getString(R.string.calibrated, calibratedHeadingDeg ?: 0f)
         }
         sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
@@ -198,7 +215,6 @@ class MainActivity : Activity() {
             statusView.setText(R.string.enter_ip)
             return
         }
-        calibratedHeadingDeg = azimuthDeg
         tvIp = ip
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_TV_IP, ip).apply()
         running = true
@@ -282,6 +298,11 @@ class MainActivity : Activity() {
             .setMinUpdateIntervalMillis(MIN_UPDATE_INTERVAL_MS)
             .build()
         fusedClient?.requestLocationUpdates(request, locationCallback, Looper.getMainLooper())
+    }
+
+    private fun sendControl(json: JSONObject) {
+        val client = wsClient
+        if (client != null && client.isOpen) client.send(json.toString())
     }
 
     private fun sendLocation(location: Location) {

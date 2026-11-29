@@ -42,6 +42,13 @@
         android:text="@string/connect" />
 
     <Button
+        android:id="@+id/set_center_button"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/set_center" />
+
+    <Button
         android:id="@+id/calibrate_button"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

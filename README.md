@@ -13,14 +13,18 @@ Control a cartoon on a Fire TV with the GPS of your phone. Put the phone in your
 
 1. The TV app starts a WebSocket server on port `8080` and broadcasts a UDP discovery beacon every 2 s on port `8081` (to `255.255.255.255` and the subnet broadcast address) containing its `ws://<tv-ip>:8080` address. The TV also shows that address on screen.
 2. The phone app listens on UDP `8081` and **automatically connects to the first Fire TV it discovers** — no IP entry needed. If discovery does not work on your network (e.g. AP isolation), you can still type the TV IP shown on the TV screen and tap Connect.
-3. The phone reads its compass heading from the magnetometer. When a session starts it **auto-calibrates** "forward" to the direction the phone currently faces; you can re-calibrate any time with the **Calibrate** button (face the direction that should be "up" on the TV, then tap).
+3. **Guided calibration, shown on the TV screen** (the smiley only starts moving after it completes):
+   - TV step 1: open Motion Controller on the phone (auto-connects).
+   - TV step 2: "Stand at the CENTER of the room" → on the phone tap **Set as center (OK)**. That GPS fix becomes the origin (the crosshair); the TV sends `{"type":"center","lat":...,"lon":...}`.
+   - TV step 3: "Face the direction that should be UP" → on the phone tap **Calibrate**. The phone reads its compass heading (magnetometer) and sends `{"type":"calibrate","heading":...}`; the TV locks that heading.
+   - TV step 4: "Walk! Forward = up, left = left, right = right, back = down."
 4. The phone streams GPS fixes (every ~250 ms) as JSON, but only when the phone actually moved more than 0.7 m since the last sent fix (plus a 2 s heartbeat), so a static phone sends nothing and the cartoon never oscillates:
 
    ```json
    {"type": "location", "lat": 12.9716, "lon": 77.5946, "acc": 4.2, "heading": 273.5}
    ```
 
-5. The TV stores the first received fix as the origin and projects every new fix onto your calibrated body frame:
+5. The TV projects every new fix (relative to the center fix) onto your calibrated body frame:
 
    - `east = (lon - lon0) * 111320 * cos(lat0)`, `north = (lat - lat0) * 111320`
    - `forward = east * sin(heading) + north * cos(heading)` → screen Y, up (walking forward moves the cartoon up)
@@ -42,13 +46,13 @@ Control a cartoon on a Fire TV with the GPS of your phone. Put the phone in your
 
 2. Install `tv-debug.apk` on the Fire TV (for example `adb connect <fire-tv-ip>` then `adb install`), and `mobile-debug.apk` on your phone.
 3. Connect the Fire TV and the phone to the same Wi-Fi network.
-4. Open **Motion TV** on the Fire TV, then open **Motion Controller** on the phone. The phone discovers the TV automatically and connects as soon as you allow the location permission. (Fallback: enter the TV IP shown on the TV screen and tap **Connect**.) While standing still, face the direction that should be "up" on the TV and tap **Calibrate** (it also calibrates automatically when connecting).
-5. Put the phone in your pocket and walk forward / left / right / backwards. The cartoon on the TV follows your movement immediately — forward = up, your left = left, your right = right, backwards = down.
+4. Open **Motion TV** on the Fire TV, then open **Motion Controller** on the phone. The phone discovers the TV automatically and connects as soon as you allow the location permission. (Fallback: enter the TV IP shown on the TV screen and tap **Connect**.)
+5. Follow the instructions shown **on the TV screen**: stand at the center of the room → tap **Set as center (OK)** on the phone → face the direction that should be "up" → tap **Calibrate** → then put the phone in your pocket (or hold it) and walk forward / left / right / backwards. The cartoon on the TV follows your movement immediately — forward = up, your left = left, your right = right, backwards = down.
 
 ## Notes
 
 - GPS works best outdoors with a clear view of the sky. Indoors, accuracy can be a few meters; fixes worse than 30 m are dropped and the remaining jitter is smoothed out, so a static phone does not move the cartoon.
-- The first GPS fix received by the TV becomes the origin (the crosshair at the center of the screen). Stand at that spot, calibrate, then walk relative to it.
-- Calibration uses the phone's compass. Hold the phone upright (as in your pocket) when tapping Calibrate, facing the direction you want to be "up" on the TV.
+- The origin (crosshair at the center of the screen) is the fix sent with **Set as center (OK)**. Stand at that spot, then walk relative to it.
+- Calibration uses the phone's compass. Hold the phone upright (as in your pocket) when tapping **Calibrate**, facing the direction you want to be "up" on the TV.
 - The phone app reconnects automatically if the connection to the TV drops.
 - UDP broadcast discovery requires both devices on the same Wi-Fi subnet and a router that does not block client-to-client broadcast. If the phone never shows "Found Fire TV", use the manual IP entry.

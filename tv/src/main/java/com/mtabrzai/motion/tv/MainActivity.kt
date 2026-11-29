@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
 import android.util.Log
+import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.TextView
 import org.json.JSONObject
@@ -15,15 +16,21 @@ import kotlin.math.sin
 
 class MainActivity : Activity(), MotionServer.Listener {
 
+    private enum class Phase { WAITING_PHONE, SET_CENTER, CALIBRATE, READY }
+
     private lateinit var gameView: GameView
+    private lateinit var instructionView: TextView
     private lateinit var statusView: TextView
     private var server: MotionServer? = null
     private var broadcaster: DiscoveryBroadcaster? = null
     private var clientCount = 0
+    private var phase = Phase.WAITING_PHONE
 
     private var originLat = 0.0
     private var originLon = 0.0
     private var hasOrigin = false
+    private var pendingCenterReset = false
+    private var calibrated = false
     private var headingRad = 0.0
     private var smoothForward = 0.0
     private var smoothRight = 0.0
@@ -33,10 +40,17 @@ class MainActivity : Activity(), MotionServer.Listener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         gameView = GameView(this)
-        statusView = TextView(this).apply {
-            textSize = 20f
+        instructionView = TextView(this).apply {
+            textSize = 26f
             setTextColor(Color.WHITE)
-            setPadding(28, 28, 28, 28)
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(32, 48, 32, 32)
+            setShadowLayer(8f, 2f, 2f, Color.BLACK)
+        }
+        statusView = TextView(this).apply {
+            textSize = 16f
+            setTextColor(Color.LTGRAY)
+            setPadding(24, 24, 24, 24)
             setShadowLayer(6f, 2f, 2f, Color.BLACK)
         }
         val root = FrameLayout(this)
@@ -45,8 +59,20 @@ class MainActivity : Activity(), MotionServer.Listener {
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
         root.addView(
+            instructionView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            )
+        )
+        root.addView(
             statusView,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.START
+            )
         )
         setContentView(root)
         server = MotionServer(PORT, this)
@@ -57,65 +83,110 @@ class MainActivity : Activity(), MotionServer.Listener {
             wsAddressProvider = { "ws://${localIpAddress()}:$PORT" }
         )
         broadcaster?.start()
-        updateStatus()
+        updateUi()
     }
 
-    override fun onStarted() = updateStatus()
+    override fun onStarted() = updateUi()
 
     override fun onClientConnected() {
         clientCount += 1
-        updateStatus()
+        if (phase == Phase.WAITING_PHONE) phase = Phase.SET_CENTER
+        updateUi()
     }
 
     override fun onClientDisconnected() {
         clientCount = (clientCount - 1).coerceAtLeast(0)
-        updateStatus()
+        updateUi()
     }
 
     override fun onError(message: String) {
         Log.w(TAG, "Server error: $message")
-        updateStatus()
+        updateUi()
     }
 
     override fun onMessage(message: String) {
         try {
             val json = JSONObject(message)
-            if (json.optString("type") != "location") return
-            val acc = json.optDouble("acc", 0.0)
-            if (acc > MAX_ACCURACY_M) return
-            val lat = json.getDouble("lat")
-            val lon = json.getDouble("lon")
-            val headingDeg = json.optDouble("heading", Double.NaN)
-            if (!headingDeg.isNaN()) headingRad = Math.toRadians(headingDeg)
-            if (!hasOrigin) {
-                originLat = lat
-                originLon = lon
-                hasOrigin = true
+            when (json.optString("type")) {
+                "center" -> {
+                    pendingCenterReset = true
+                    if (json.has("lat") && json.has("lon")) {
+                        applyCenter(json.getDouble("lat"), json.getDouble("lon"))
+                        pendingCenterReset = false
+                    }
+                    phase = Phase.CALIBRATE
+                    updateUi()
+                }
+                "calibrate" -> {
+                    val headingDeg = json.optDouble("heading", Double.NaN)
+                    if (!headingDeg.isNaN()) headingRad = Math.toRadians(headingDeg)
+                    calibrated = true
+                    phase = Phase.READY
+                    updateUi()
+                }
+                "location" -> handleLocation(json)
             }
-            val metersPerDegreeLat = 111320.0
-            val metersPerDegreeLon = 111320.0 * cos(Math.toRadians(originLat))
-            val east = (lon - originLon) * metersPerDegreeLon
-            val north = (lat - originLat) * metersPerDegreeLat
-            val forward = east * sin(headingRad) + north * cos(headingRad)
-            val right = east * cos(headingRad) - north * sin(headingRad)
-            smoothForward += SMOOTHING_ALPHA * (forward - smoothForward)
-            smoothRight += SMOOTHING_ALPHA * (right - smoothRight)
-            if (abs(smoothForward - shownForward) < DEAD_ZONE_METERS &&
-                abs(smoothRight - shownRight) < DEAD_ZONE_METERS
-            ) return
-            shownForward = smoothForward
-            shownRight = smoothRight
-            gameView.setPosition(shownRight, shownForward)
-            updateStatus()
         } catch (e: Exception) {
             Log.w(TAG, "Ignoring malformed message", e)
         }
     }
 
-    private fun updateStatus() {
+    private fun handleLocation(json: JSONObject) {
+        val headingDeg = json.optDouble("heading", Double.NaN)
+        if (!calibrated && !headingDeg.isNaN()) headingRad = Math.toRadians(headingDeg)
+        val lat = json.getDouble("lat")
+        val lon = json.getDouble("lon")
+        if (pendingCenterReset) {
+            applyCenter(lat, lon)
+            pendingCenterReset = false
+            phase = Phase.CALIBRATE
+            updateUi()
+            return
+        }
+        if (!hasOrigin || phase != Phase.READY) return
+        val acc = json.optDouble("acc", 0.0)
+        if (acc > MAX_ACCURACY_M) return
+        val metersPerDegreeLat = 111320.0
+        val metersPerDegreeLon = 111320.0 * cos(Math.toRadians(originLat))
+        val east = (lon - originLon) * metersPerDegreeLon
+        val north = (lat - originLat) * metersPerDegreeLat
+        val forward = east * sin(headingRad) + north * cos(headingRad)
+        val right = east * cos(headingRad) - north * sin(headingRad)
+        smoothForward += SMOOTHING_ALPHA * (forward - smoothForward)
+        smoothRight += SMOOTHING_ALPHA * (right - smoothRight)
+        if (abs(smoothForward - shownForward) < DEAD_ZONE_METERS &&
+            abs(smoothRight - shownRight) < DEAD_ZONE_METERS
+        ) return
+        shownForward = smoothForward
+        shownRight = smoothRight
+        gameView.setPosition(shownRight, shownForward)
+        updateUi()
+    }
+
+    private fun applyCenter(lat: Double, lon: Double) {
+        originLat = lat
+        originLon = lon
+        hasOrigin = true
+        calibrated = false
+        smoothForward = 0.0
+        smoothRight = 0.0
+        shownForward = 0.0
+        shownRight = 0.0
+        gameView.setPosition(0.0, 0.0)
+    }
+
+    private fun updateUi() {
+        instructionView.setText(
+            when (phase) {
+                Phase.WAITING_PHONE -> getString(R.string.instr_waiting)
+                Phase.SET_CENTER -> getString(R.string.instr_set_center)
+                Phase.CALIBRATE -> getString(R.string.instr_calibrate)
+                Phase.READY -> getString(R.string.instr_ready)
+            }
+        )
         val ip = localIpAddress()
         val connection = if (clientCount > 0) "Phone connected" else "Waiting for phone..."
-        val position = if (hasOrigin) {
+        val position = if (hasOrigin && phase == Phase.READY) {
             "F ${"%.2f".format(shownForward)} m, R ${"%.2f".format(shownRight)} m"
         } else {
             ""

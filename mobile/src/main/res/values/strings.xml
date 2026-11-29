@@ -6,6 +6,8 @@
     <string name="tv_discovered">Found Fire TV: %1$s — connecting automatically</string>
     <string name="tv_ip_hint">e.g. 192.168.1.20</string>
     <string name="connect">Connect</string>
+    <string name="set_center">Set as center (OK)</string>
+    <string name="center_sent">Center set. Now face the direction that should be "up" on the TV, then tap Calibrate.</string>
     <string name="calibrate">Calibrate: face the direction that should be "up" on the TV, then tap</string>
     <string name="calibrated">Calibrated. Heading %1$.0f° — forward is up on the TV</string>
     <string name="disconnect">Disconnect</string>
