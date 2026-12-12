@@ -2,7 +2,7 @@ name: Build debug APKs
 
 on:
   push:
-    branches: [vibe/firetv-motion-3aeff3]
+    branches: [main, vibe/firetv-motion-3aeff3]
   workflow_dispatch:
 
 permissions:
@@ -31,6 +31,9 @@ jobs:
         run: |
           yes | sdkmanager --licenses
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Validate simulation script
+        run: python3 -m py_compile tools/simulate_motion.py
 
       - name: Build APKs
         run: ./gradlew :tv:assembleDebug :mobile:assembleDebug

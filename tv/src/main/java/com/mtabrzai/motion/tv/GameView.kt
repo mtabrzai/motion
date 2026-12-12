@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -39,9 +40,16 @@ class GameView(context: Context) : View(context) {
 
     private var monsterX = 0f
     private var monsterY = 0f
-    private var monsterTargetX = 0f
-    private var monsterTargetY = 0f
-    private var monsterWaypointAt = 0L
+
+    var playHalfWidthMeters = feetToMeters(DEFAULT_WIDTH_FT) / 2.0
+        private set
+    var playHalfDepthMeters = feetToMeters(DEFAULT_DEPTH_FT) / 2.0
+        private set
+    var difficultyLevel = 1
+        private set
+
+    private var promptX = 0f
+    private var promptY = 0f
 
     private class Star(val x: Float, val y: Float, val bornAt: Long, val ttlMs: Long)
 
@@ -52,9 +60,9 @@ class GameView(context: Context) : View(context) {
         Triple(Random.nextFloat(), Random.nextFloat(), Random.nextFloat() * 6.28f)
     }
 
-    private val playerRadius: Float get() = min(width, height) / 11f
-    private val monsterRadius: Float get() = min(width, height) / 13f
-    private val starRadius: Float get() = min(width, height) / 30f
+    private val playerRadius: Float get() = min(width, height) / 16f
+    private val monsterRadius: Float get() = min(width, height) / 18f
+    private val starRadius: Float get() = min(width, height) / 32f
 
     private val loopHandler = Handler(Looper.getMainLooper())
     private var lastTick = 0L
@@ -80,12 +88,26 @@ class GameView(context: Context) : View(context) {
         super.onDetachedFromWindow()
     }
 
+    fun configure(widthFeet: Double, depthFeet: Double, level: Int) {
+        playHalfWidthMeters = feetToMeters(widthFeet.coerceIn(3.0, 12.0)) / 2.0
+        playHalfDepthMeters = feetToMeters(depthFeet.coerceIn(4.0, 16.0)) / 2.0
+        difficultyLevel = level.coerceIn(1, 3)
+        gameOver = false
+        invalidate()
+    }
+
+    fun setCalibrationPrompt(xDirection: Float, yDirection: Float) {
+        promptX = xDirection
+        promptY = yDirection
+        invalidate()
+    }
+
     fun setPosition(xMeters: Double, yMeters: Double) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        targetX = (w / 2f + (xMeters / PLAY_HALF_RANGE_X_M) * (w / 2f)).toFloat().coerceIn(playerRadius, w - playerRadius)
-        targetY = (h / 2f - (yMeters / PLAY_HALF_RANGE_Y_M) * (h / 2f)).toFloat().coerceIn(playerRadius, h - playerRadius)
+        targetX = (w / 2f + (xMeters / playHalfWidthMeters) * (w / 2f)).toFloat().coerceIn(playerRadius, w - playerRadius)
+        targetY = (h / 2f - (yMeters / playHalfDepthMeters) * (h / 2f)).toFloat().coerceIn(playerRadius, h - playerRadius)
         if (playerX < 0f) {
             playerX = targetX
             playerY = targetY
@@ -113,7 +135,6 @@ class GameView(context: Context) : View(context) {
         targetY = playerY
         monsterX = if (Random.nextBoolean()) monsterRadius * 2f else w - monsterRadius * 2f
         monsterY = if (Random.nextBoolean()) monsterRadius * 2f else h - monsterRadius * 2f
-        pickMonsterWaypoint(now)
         listener?.onScoreChanged(0)
         invalidate()
     }
@@ -127,17 +148,6 @@ class GameView(context: Context) : View(context) {
         targetX = playerX
         targetY = playerY
         invalidate()
-    }
-
-    private fun pickMonsterWaypoint(now: Long) {
-        val m = monsterRadius + 60f
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w > 2 * m && h > 2 * m) {
-            monsterTargetX = Random.nextFloat() * (w - 2 * m) + m
-            monsterTargetY = Random.nextFloat() * (h - 2 * m) + m
-        }
-        monsterWaypointAt = now + 2600L
     }
 
     private fun update(now: Long, dtMs: Long) {
@@ -154,15 +164,18 @@ class GameView(context: Context) : View(context) {
             playerX += (targetX - playerX) * ease
             playerY += (targetY - playerY) * ease
         }
-        val speed = min(420f, 150f + elapsedMs / 1000f * 7f)
-        val dx = monsterTargetX - monsterX
-        val dy = monsterTargetY - monsterY
+        val baseSpeed = 55f + difficultyLevel * 35f
+        val rampSpeed = elapsedMs / 1000f * (2f + difficultyLevel * 1.5f)
+        val speed = min(390f, baseSpeed + rampSpeed)
+        val weave = max(18f, 72f - difficultyLevel * 14f)
+        val chaseX = playerX + sin(now / 520.0).toFloat() * weave
+        val chaseY = playerY + cos(now / 670.0).toFloat() * weave
+        val dx = chaseX - monsterX
+        val dy = chaseY - monsterY
         val dist = sqrt(dx * dx + dy * dy)
-        if (dist < 8f || now > monsterWaypointAt) {
-            pickMonsterWaypoint(now)
-        } else {
-            monsterX += dx / dist * speed * dt
-            monsterY += dy / dist * speed * dt
+        if (dist > 1f) {
+            monsterX = (monsterX + dx / dist * speed * dt).coerceIn(monsterRadius, width - monsterRadius)
+            monsterY = (monsterY + dy / dist * speed * dt).coerceIn(monsterRadius, height - monsterRadius)
         }
         if (now >= nextStarAt) {
             val m = starRadius + 60f
@@ -191,7 +204,7 @@ class GameView(context: Context) : View(context) {
         }
         stars.removeIf { now - it.bornAt > it.ttlMs }
         val mr = monsterRadius
-        val hit = sqrt((monsterX - playerX) * (monsterX - playerX) + (monsterY - playerY) * (monsterY - playerY)) < pr * 0.75f + mr * 0.75f
+        val hit = sqrt((monsterX - playerX) * (monsterX - playerX) + (monsterY - playerY) * (monsterY - playerY)) < pr * 0.62f + mr * 0.62f
         if (hit) {
             gameOver = true
             playing = false
@@ -205,6 +218,15 @@ class GameView(context: Context) : View(context) {
     private val crossPaint = Paint().apply {
         color = Color.argb(70, 255, 255, 255)
         strokeWidth = 3f
+    }
+    private val boundaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(100, 120, 220, 255)
+        style = Paint.Style.STROKE
+        strokeWidth = 5f
+    }
+    private val promptPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(125, 80, 220, 255)
+        style = Paint.Style.FILL
     }
     private val shadowPaint = Paint().apply {
         color = Color.argb(60, 0, 0, 0)
@@ -266,8 +288,12 @@ class GameView(context: Context) : View(context) {
 
         val ox = w / 2f
         val oy = h / 2f
+        canvas.drawRect(18f, 18f, w - 18f, h - 18f, boundaryPaint)
         canvas.drawLine(ox - 22f, oy, ox + 22f, oy, crossPaint)
         canvas.drawLine(ox, oy - 22f, ox, oy + 22f, crossPaint)
+        if (promptX != 0f || promptY != 0f) {
+            drawCalibrationArrow(canvas, ox, oy, promptX, -promptY, min(w, h) * 0.16f)
+        }
 
         if (playing || gameOver) {
             for (s in stars) {
@@ -295,6 +321,28 @@ class GameView(context: Context) : View(context) {
             subTextPaint.textSize = min(w, h) / 22f
             canvas.drawText("Score: $score — tap Restart on the phone", w / 2f, h / 2f + min(w, h) / 18f, subTextPaint)
         }
+    }
+
+    private fun drawCalibrationArrow(canvas: Canvas, cx: Float, cy: Float, dx: Float, dy: Float, size: Float) {
+        val len = sqrt(dx * dx + dy * dy)
+        if (len == 0f) return
+        val ux = dx / len
+        val uy = dy / len
+        val px = -uy
+        val py = ux
+        val endX = cx + ux * size * 2.1f
+        val endY = cy + uy * size * 2.1f
+        val path = Path().apply {
+            moveTo(cx - ux * size * 0.5f + px * size * 0.22f, cy - uy * size * 0.5f + py * size * 0.22f)
+            lineTo(endX - ux * size * 0.55f + px * size * 0.22f, endY - uy * size * 0.55f + py * size * 0.22f)
+            lineTo(endX - ux * size * 0.55f + px * size * 0.55f, endY - uy * size * 0.55f + py * size * 0.55f)
+            lineTo(endX, endY)
+            lineTo(endX - ux * size * 0.55f - px * size * 0.55f, endY - uy * size * 0.55f - py * size * 0.55f)
+            lineTo(endX - ux * size * 0.55f - px * size * 0.22f, endY - uy * size * 0.55f - py * size * 0.22f)
+            lineTo(cx - ux * size * 0.5f - px * size * 0.22f, cy - uy * size * 0.5f - py * size * 0.22f)
+            close()
+        }
+        canvas.drawPath(path, promptPaint)
     }
 
     private fun drawPlayer(canvas: Canvas, x: Float, y: Float, r: Float, now: Long) {
@@ -367,7 +415,9 @@ class GameView(context: Context) : View(context) {
     }
 
     companion object {
-        const val PLAY_HALF_RANGE_X_M = 0.6
-        const val PLAY_HALF_RANGE_Y_M = 0.9
+        private const val DEFAULT_WIDTH_FT = 4.0
+        private const val DEFAULT_DEPTH_FT = 6.0
+
+        fun feetToMeters(feet: Double) = feet * 0.3048
     }
 }

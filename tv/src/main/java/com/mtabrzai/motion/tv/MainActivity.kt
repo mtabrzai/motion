@@ -41,6 +41,9 @@ class MainActivity : Activity(), MotionServer.Listener {
     private var smoothRight = 0.0
     private var shownForward = 0.0
     private var shownRight = 0.0
+    private var roomWidthFeet = 4.0
+    private var roomDepthFeet = 6.0
+    private var difficultyLevel = 1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,7 +95,7 @@ class MainActivity : Activity(), MotionServer.Listener {
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.END
+                Gravity.BOTTOM or Gravity.END
             )
         )
         root.addView(
@@ -119,7 +122,11 @@ class MainActivity : Activity(), MotionServer.Listener {
 
     override fun onClientConnected() {
         clientCount += 1
-        if (phase == Phase.WAITING_PHONE) setPhase(Phase.SET_CENTER)
+        if (phase == Phase.WAITING_PHONE) {
+            setPhase(Phase.SET_CENTER)
+        } else {
+            broadcastPhase()
+        }
         updateUi()
     }
 
@@ -142,7 +149,15 @@ class MainActivity : Activity(), MotionServer.Listener {
                         applyCenter(json.getDouble("lat"), json.getDouble("lon"))
                         pendingCenterReset = false
                     } else {
-                        pendingCenterReset = true
+                        pendingCenterReset = false
+                        hasOrigin = true
+                        calibrated = false
+                        smoothForward = 0.0
+                        smoothRight = 0.0
+                        shownForward = 0.0
+                        shownRight = 0.0
+                        gameView.stopGame()
+                        gameView.setPosition(0.0, 0.0)
                     }
                     setPhase(Phase.CALIBRATE)
                 }
@@ -153,8 +168,17 @@ class MainActivity : Activity(), MotionServer.Listener {
                     setPhase(Phase.VERIFY_FORWARD)
                 }
                 "restart" -> {
-                    gameView.startGame()
-                    setPhase(Phase.READY)
+                    if (phase == Phase.READY || phase == Phase.GAME_OVER) {
+                        gameView.startGame()
+                        setPhase(Phase.READY)
+                    }
+                }
+                "config" -> {
+                    roomWidthFeet = json.optDouble("widthFt", roomWidthFeet)
+                    roomDepthFeet = json.optDouble("depthFt", roomDepthFeet)
+                    difficultyLevel = json.optInt("level", difficultyLevel).coerceIn(1, 3)
+                    gameView.configure(roomWidthFeet, roomDepthFeet, difficultyLevel)
+                    updateUi()
                 }
                 "location" -> handleLocation(json)
                 "motion" -> handleMotion(json)
@@ -198,8 +222,9 @@ class MainActivity : Activity(), MotionServer.Listener {
         if (acc > MAX_ACCURACY_M) return
         smoothForward += SMOOTHING_ALPHA * (forward - smoothForward)
         smoothRight += SMOOTHING_ALPHA * (right - smoothRight)
-        if (abs(smoothForward - shownForward) < DEAD_ZONE_METERS &&
-            abs(smoothRight - shownRight) < DEAD_ZONE_METERS
+        val deadZone = if (acc > 0.0) DEAD_ZONE_METERS else MOTION_DEAD_ZONE_METERS
+        if (abs(smoothForward - shownForward) < deadZone &&
+            abs(smoothRight - shownRight) < deadZone
         ) return
         shownForward = smoothForward
         shownRight = smoothRight
@@ -209,11 +234,13 @@ class MainActivity : Activity(), MotionServer.Listener {
     }
 
     private fun checkVerify() {
+        val horizontalThreshold = minOf(VERIFY_THRESHOLD_M, gameView.playHalfWidthMeters * 0.65)
+        val depthThreshold = minOf(VERIFY_THRESHOLD_M, gameView.playHalfDepthMeters * 0.65)
         when (phase) {
-            Phase.VERIFY_FORWARD -> if (shownForward > VERIFY_THRESHOLD_M) setPhase(Phase.VERIFY_LEFT)
-            Phase.VERIFY_LEFT -> if (shownRight < -VERIFY_THRESHOLD_M) setPhase(Phase.VERIFY_RIGHT)
-            Phase.VERIFY_RIGHT -> if (shownRight > VERIFY_THRESHOLD_M) setPhase(Phase.VERIFY_BACK)
-            Phase.VERIFY_BACK -> if (shownForward < -VERIFY_THRESHOLD_M) {
+            Phase.VERIFY_FORWARD -> if (shownForward > depthThreshold) setPhase(Phase.VERIFY_LEFT)
+            Phase.VERIFY_LEFT -> if (shownRight < -horizontalThreshold) setPhase(Phase.VERIFY_RIGHT)
+            Phase.VERIFY_RIGHT -> if (shownRight > horizontalThreshold) setPhase(Phase.VERIFY_BACK)
+            Phase.VERIFY_BACK -> if (shownForward < -depthThreshold) {
                 setPhase(Phase.READY)
                 gameView.startGame()
             }
@@ -239,10 +266,25 @@ class MainActivity : Activity(), MotionServer.Listener {
         if (phase == p) return
         phase = p
         updateUi()
-        server?.broadcastMessage(JSONObject().put("type", "phase").put("phase", p.name).toString())
+        broadcastPhase()
+    }
+
+    private fun broadcastPhase() {
+        server?.broadcastMessage(JSONObject().put("type", "phase").put("phase", phase.name).toString())
+    }
+
+    private fun updateCalibrationPrompt() {
+        when (phase) {
+            Phase.VERIFY_FORWARD -> gameView.setCalibrationPrompt(0f, 1f)
+            Phase.VERIFY_LEFT -> gameView.setCalibrationPrompt(-1f, 0f)
+            Phase.VERIFY_RIGHT -> gameView.setCalibrationPrompt(1f, 0f)
+            Phase.VERIFY_BACK -> gameView.setCalibrationPrompt(0f, -1f)
+            else -> gameView.setCalibrationPrompt(0f, 0f)
+        }
     }
 
     private fun updateUi() {
+        updateCalibrationPrompt()
         instructionView.setText(
             when (phase) {
                 Phase.WAITING_PHONE -> getString(R.string.instr_waiting)
@@ -265,12 +307,17 @@ class MainActivity : Activity(), MotionServer.Listener {
         }
         statusView.text = buildString {
             append("ws://").append(ip).append(':').append(PORT).append('\n')
-            append(connection)
+            append(connection).append('\n')
+            append("Room ").append(trimNumber(roomWidthFeet)).append('×').append(trimNumber(roomDepthFeet))
+                .append(" ft · Level ").append(difficultyLevel)
             if (position.isNotEmpty()) {
                 append('\n').append(position)
             }
         }
     }
+
+    private fun trimNumber(value: Double): String =
+        if (value % 1.0 == 0.0) value.toInt().toString() else "%.1f".format(value)
 
     private fun localIpAddress(): String {
         try {
@@ -310,6 +357,7 @@ class MainActivity : Activity(), MotionServer.Listener {
         private const val MAX_ACCURACY_M = 30.0
         private const val SMOOTHING_ALPHA = 0.4
         private const val DEAD_ZONE_METERS = 0.4
+        private const val MOTION_DEAD_ZONE_METERS = 0.12
         private const val VERIFY_THRESHOLD_M = 0.8
     }
 }
