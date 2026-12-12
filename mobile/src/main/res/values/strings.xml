@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Motion Controller</string>
+    <string name="tv_ip_label">Fire TV IP (optional — auto-discovered on this Wi-Fi)</string>
+    <string name="tv_ip_hint">e.g. 192.168.1.20</string>
+    <string name="listening_for_tv">Listening for a Fire TV on this Wi-Fi...</string>
+    <string name="tv_discovered">Found Fire TV: %1$s — connecting automatically</string>
+    <string name="use_gps">Use GPS location (optional; motion sensors are the default)</string>
+    <string name="room_size_label">Play space</string>
+    <string name="difficulty_label">Workout level</string>
+    <string name="motion_hint">Motion mode (default): no location needed. Keep the phone in your pocket after calibration and walk in the selected space.</string>
+    <string-array name="room_sizes">
+        <item>3 × 4 ft (minimum)</item>
+        <item>3 × 5 ft</item>
+        <item>4 × 6 ft</item>
+        <item>6 × 8 ft</item>
+    </string-array>
+    <string-array name="difficulty_levels">
+        <item>Level 1 — Easy warmup</item>
+        <item>Level 2 — Steady workout</item>
+        <item>Level 3 — Fast chase</item>
+    </string-array>
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="set_center">Set as center (OK)</string>
+    <string name="center_sent">Center set. Hold the phone flat with its top pointing toward the TV-up direction, then tap Calibrate.</string>
+    <string name="calibrate">Calibrate direction</string>
+    <string name="calibrated">Calibrated. Heading %1$.0f° — forward is up on the TV</string>
+    <string name="restart">Restart game</string>
+    <string name="restart_sent">Game restarted on the TV</string>
+    <string name="disconnected">Disconnected</string>
+    <string name="connecting_to">Connecting to ws://%1$s:%2$d ...</string>
+    <string name="connected">Connected to Fire TV.</string>
+    <string name="tv_disconnected">Fire TV disconnected. Reconnecting...</string>
+    <string name="connection_error">Connection error: %1$s</string>
+    <string name="enter_ip">Enter the Fire TV IP first</string>
+    <string name="permission_required">Location permission is required (or turn off the GPS switch to use motion sensors)</string>
+    <string name="location_format">Lat: %1$.6f  Lon: %2$.6f  accuracy +/-%3$.1f m</string>
+    <string name="instr_waiting">Waiting for the Fire TV...</string>
+    <string name="instr_set_center">Stand at the center of the room, then tap "Set as center (OK)" below.</string>
+    <string name="instr_calibrate">Hold the phone flat with its TOP pointing toward the TV-up direction, then tap "Calibrate" below.</string>
+    <string name="instr_verify_forward">Walk FORWARD — the TV arrow points UP.</string>
+    <string name="instr_verify_left">Walk LEFT — the TV arrow points LEFT.</string>
+    <string name="instr_verify_right">Walk RIGHT — the TV arrow points RIGHT.</string>
+    <string name="instr_verify_back">Walk BACK — the TV arrow points DOWN.</string>
+    <string name="instr_ready">Calibration done! Walk to play — dodge the monster, grab the stars.</string>
+    <string name="instr_gameover">Game over on the TV — tap "Restart game" to play again.</string>
+</resources>

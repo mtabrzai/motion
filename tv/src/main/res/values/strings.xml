@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Motion TV</string>
+    <string name="instr_waiting">1/5 Open Motion Controller on your phone — it connects automatically.</string>
+    <string name="instr_set_center">2/5 Stand at the CENTER of the room, then tap &quot;Set as center (OK)&quot; on the phone. This point is the center of the room.</string>
+    <string name="instr_calibrate">3/5 Hold the phone flat with its TOP pointing toward the direction that should be UP on this screen, then tap &quot;Calibrate&quot;.</string>
+    <string name="instr_verify_forward">4/5 Calibration: walk FORWARD — the blue arrow points UP</string>
+    <string name="instr_verify_left">4/5 Calibration: walk LEFT — the blue arrow points LEFT</string>
+    <string name="instr_verify_right">4/5 Calibration: walk RIGHT — the blue arrow points RIGHT</string>
+    <string name="instr_verify_back">4/5 Calibration: walk BACK — the blue arrow points DOWN</string>
+    <string name="instr_ready">Dodge the monster — grab the stars!</string>
+    <string name="instr_gameover">Game over! Tap &quot;Restart game&quot; on the phone to play again.</string>
+    <string name="score_format">Score: %1$d</string>
+</resources>
