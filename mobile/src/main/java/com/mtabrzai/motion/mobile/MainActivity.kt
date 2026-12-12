@@ -236,7 +236,9 @@ class MainActivity : Activity() {
         locationView = findViewById(R.id.location_text)
         discoveredTvView = findViewById(R.id.discovered_tv_text)
         phoneInstructionView = findViewById(R.id.phone_instruction)
-        ipInput.setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_TV_IP, ""))
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val savedTvIp = prefs.getString(KEY_TV_IP, "") ?: ""
+        ipInput.setText(savedTvIp)
         roomSizeSpinner.setSelection(2)
         difficultySpinner.setSelection(0)
         roomSizeSpinner.onItemSelectedListener = configChangeListener
@@ -294,6 +296,11 @@ class MainActivity : Activity() {
             sensorManager.registerListener(sensorListener, it, SensorManager.SENSOR_DELAY_UI)
         }
         startDiscoveryListener()
+        if (savedTvIp.isNotBlank()) {
+            handler.postDelayed({
+                if (!running && !userDisconnected) startSession(savedTvIp)
+            }, AUTO_RECONNECT_DELAY_MS)
+        }
     }
 
     private fun startDiscoveryListener() {
@@ -559,6 +566,7 @@ class MainActivity : Activity() {
         private const val HEARTBEAT_MS = 2000L
         private const val MOTION_SEND_MS = 100L
         private const val RECONNECT_DELAY_MS = 3000L
+        private const val AUTO_RECONNECT_DELAY_MS = 800L
         private const val ACCEL_DEADBAND_MS2 = 0.22
         private const val VELOCITY_DAMPING_PER_SECOND = 3.0
         private const val MAX_VELOCITY_MS = 1.8

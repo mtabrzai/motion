@@ -142,11 +142,15 @@ class GameView(context: Context) : View(context) {
     fun stopGame() {
         playing = false
         gameOver = false
+        score = 0
+        starPoints = 0
+        elapsedMs = 0L
         stars.clear()
         playerX = width / 2f
         playerY = height / 2f
         targetX = playerX
         targetY = playerY
+        listener?.onScoreChanged(0)
         invalidate()
     }
 
